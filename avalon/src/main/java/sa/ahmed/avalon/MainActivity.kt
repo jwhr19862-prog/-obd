@@ -1407,8 +1407,7 @@ class MainActivity : Activity() {
     private fun hasBluetoothPermission(): Boolean {
         if (Build.VERSION.SDK_INT < 31) return true
         val missingPermissions = arrayOf(
-            Manifest.permission.BLUETOOTH_CONNECT,
-            Manifest.permission.BLUETOOTH_SCAN
+            Manifest.permission.BLUETOOTH_CONNECT
         ).filter {
             checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
         }.toTypedArray()
@@ -1429,8 +1428,6 @@ class MainActivity : Activity() {
             if (Build.VERSION.SDK_INT < 31 ||
                 (
                     checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) ==
-                        PackageManager.PERMISSION_GRANTED &&
-                    checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) ==
                         PackageManager.PERMISSION_GRANTED
                 )
             ) {
@@ -1765,7 +1762,6 @@ class MainActivity : Activity() {
     }
 
     private fun openRfcommSocket(device: BluetoothDevice): BluetoothSocket {
-        BluetoothAdapter.getDefaultAdapter()?.cancelDiscovery()
         val strategies: List<Pair<String, () -> BluetoothSocket>> = listOf(
             "SPP الآمن" to { device.createRfcommSocketToServiceRecord(spp) },
             "SPP غير الآمن" to { device.createInsecureRfcommSocketToServiceRecord(spp) },
