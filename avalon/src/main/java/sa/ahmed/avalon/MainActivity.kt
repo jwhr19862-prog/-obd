@@ -170,11 +170,12 @@ class MainActivity : Activity() {
     @Volatile private var gpsSpeedKph: Float? = null
     private var selectedVehicle = vehicleProfiles.first()
 
-    private val backgroundColor = Color.rgb(7, 14, 27)
-    private val panelColor = Color.rgb(16, 27, 45)
-    private val raisedColor = Color.rgb(25, 40, 64)
-    private val blue = Color.rgb(46, 99, 233)
-    private val mint = Color.rgb(86, 134, 255)
+    private val backgroundColor = Color.rgb(16, 16, 16)
+    private val panelColor = Color.rgb(29, 29, 29)
+    private val raisedColor = Color.rgb(42, 42, 42)
+    private val blue = Color.rgb(229, 57, 53)
+    private val brandRed = Color.rgb(229, 57, 53)
+    private val mint = Color.rgb(46, 204, 113)
     private val muted = Color.rgb(153, 171, 187)
     private val white = Color.rgb(241, 247, 250)
     private val gold = Color.rgb(245, 197, 24)
@@ -239,7 +240,7 @@ class MainActivity : Activity() {
         isAllCaps = false
         textSize = 13f
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        setTextColor(if (primary) Color.rgb(7, 31, 27) else white)
+        setTextColor(white)
         background = RippleDrawable(
             ColorStateList.valueOf(Color.argb(36, 255, 255, 255)),
             rounded(if (primary) blue else raisedColor, 14),
@@ -268,6 +269,7 @@ class MainActivity : Activity() {
             listOf(
                 buildDashboardPage(),
                 buildDiagnosticsPage(),
+                buildCodesPage(),
                 buildConnectionPage()
             )
         )
@@ -326,7 +328,7 @@ class MainActivity : Activity() {
         val speedCard = card().apply {
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(21, 54, 60), Color.rgb(19, 34, 47))
+                intArrayOf(Color.rgb(67, 27, 27), Color.rgb(31, 24, 24))
             ).apply { cornerRadius = dp(24).toFloat() }
         }
         speedCard.addView(text("عداد السرعة GPS", 13f, muted, true))
@@ -427,45 +429,6 @@ class MainActivity : Activity() {
         intro.addView(text("تشخيص OBD-II القياسي عبر ELM327", 12f, muted))
         page.addView(intro)
 
-        val dtcCard = card()
-        dtcCard.addView(text("الأكواد والأعطال", 15f, white, true))
-        addOperationButton(dtcCard, "فحص الأكواد المخزنة", true, requiresCanHeader = false) {
-            readCodes()
-        }
-        addOperationPair(
-            dtcCard,
-            "الأكواد المعلّقة",
-            { readDtcMode("07", "47", "الأكواد المعلّقة") },
-            "الأكواد الدائمة",
-            { readDtcMode("0A", "4A", "الأكواد الدائمة") },
-            requiresCanHeader = false
-        )
-        addOperationButton(dtcCard, "مسح أكواد المحرك", false, requiresCanHeader = false) {
-            confirmClear()
-        }
-        if (selectedVehicle.id == "toyota-avalon-2015") {
-            dtcCard.addView(text("Toyota Enhanced DTC • قراءة فقط", 12f, mint, true).apply {
-                setPadding(0, dp(10), 0, dp(3))
-            })
-            addOperationPair(
-                dtcCard,
-                "المحرك 7E0",
-                { readEnhancedDtc("ECM • المحرك", "7E0", "7E8", "1902AF") },
-                "ABS / VSC",
-                { readEnhancedDtc("ABS / VSC", "7B0", "7B8", "1902FF") },
-                requiresCanHeader = true
-            )
-            addOperationPair(
-                dtcCard,
-                "SRS • الوسائد",
-                { readEnhancedDtc("SRS • الوسائد", "780", "788", "1902FF") },
-                "المكيف",
-                { readEnhancedDtc("نظام التكييف", "7C4", "7CC", "1902FF") },
-                requiresCanHeader = true
-            )
-        }
-        page.addView(dtcCard)
-
         val testsCard = card()
         testsCard.addView(text("الفحوصات والمعلومات", 15f, white, true))
         addOperationPair(
@@ -521,6 +484,60 @@ class MainActivity : Activity() {
         systemRow(systems, "Body / A-C • البودي والمكيف", "المكيف فقط: يتطلب تحقق", muted)
         page.addView(systems)
 
+        page.addView(resultPanel())
+        return scrollPage(page)
+    }
+
+    private fun buildCodesPage(): View {
+        val page = pageColumn()
+        val intro = card()
+        intro.addView(text("الأكواد والأعطال", 20f, white, true))
+        intro.addView(text("قراءة أكواد المحرك عبر OBD-II وELM327", 12f, muted))
+        page.addView(intro)
+
+        val dtcCard = card()
+        dtcCard.addView(text(
+            "قاعدة محلية إرشادية للأكواد الشائعة. الشرح لا يؤكد سبب العطل؛ ارجع إلى دليل الصيانة. " +
+                "أعمال ABS/SRS تتطلب فنيًا مؤهلًا.",
+            11f,
+            muted
+        ))
+        addOperationButton(dtcCard, "فحص الأكواد المخزنة", true, requiresCanHeader = false) {
+            readCodes()
+        }
+        addOperationPair(
+            dtcCard,
+            "الأكواد المعلّقة",
+            { readDtcMode("07", "47", "الأكواد المعلّقة") },
+            "الأكواد الدائمة",
+            { readDtcMode("0A", "4A", "الأكواد الدائمة") },
+            requiresCanHeader = false
+        )
+        addOperationButton(dtcCard, "مسح أكواد المحرك", false, requiresCanHeader = false) {
+            confirmClear()
+        }
+        if (selectedVehicle.id == "toyota-avalon-2015") {
+            dtcCard.addView(text("Toyota Enhanced DTC • قراءة فقط", 12f, brandRed, true).apply {
+                setPadding(0, dp(10), 0, dp(3))
+            })
+            addOperationPair(
+                dtcCard,
+                "المحرك 7E0",
+                { readEnhancedDtc("ECM • المحرك", "7E0", "7E8", "1902AF") },
+                "ABS / VSC",
+                { readEnhancedDtc("ABS / VSC", "7B0", "7B8", "1902FF") },
+                requiresCanHeader = true
+            )
+            addOperationPair(
+                dtcCard,
+                "SRS • الوسائد",
+                { readEnhancedDtc("SRS • الوسائد", "780", "788", "1902FF") },
+                "المكيف",
+                { readEnhancedDtc("نظام التكييف", "7C4", "7CC", "1902FF") },
+                requiresCanHeader = true
+            )
+        }
+        page.addView(dtcCard)
         page.addView(resultPanel())
         return scrollPage(page)
     }
@@ -635,7 +652,8 @@ class MainActivity : Activity() {
         val items = listOf(
             Triple("⌂", "الرئيسية", 0),
             Triple("◉", "الفحص", 1),
-            Triple("↔", "الاتصال", 2)
+            Triple("⚠", "الأكواد", 2),
+            Triple("⚙", "الإعدادات", 3)
         )
         items.forEach { (icon, label, index) ->
             val item = text("$icon\n$label", 10f, muted, true).apply {
@@ -665,13 +683,13 @@ class MainActivity : Activity() {
         )
         navButtons.forEachIndexed { buttonIndex, button ->
             val active = buttonIndex == index
-            button.setTextColor(if (active) mint else muted)
+            button.setTextColor(if (active) brandRed else muted)
             button.background = rounded(
-                if (active) Color.rgb(28, 52, 58) else Color.TRANSPARENT,
+                if (active) Color.rgb(64, 30, 30) else Color.TRANSPARENT,
                 15
             )
         }
-        if (index == 2) updateConnectionDiagnostics()
+        if (index == 3) updateConnectionDiagnostics()
     }
 
     private fun setConnectionStage(stage: ConnectionStage, failure: String? = null) {
