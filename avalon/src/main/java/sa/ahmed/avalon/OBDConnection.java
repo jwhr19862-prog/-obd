@@ -73,9 +73,13 @@ public final class OBDConnection {
         }
 
         StringBuilder failures = new StringBuilder();
-        connectWith("SPP الآمن", device::createRfcommSocketToServiceRecord, failures);
+        connectWith("SPP الآمن", () -> device.createRfcommSocketToServiceRecord(SPP_UUID), failures);
         if (socket == null) {
-            connectWith("SPP غير الآمن", device::createInsecureRfcommSocketToServiceRecord, failures);
+            connectWith(
+                    "SPP غير الآمن",
+                    () -> device.createInsecureRfcommSocketToServiceRecord(SPP_UUID),
+                    failures
+            );
         }
         if (socket == null) {
             connectWith("RFCOMM القناة 1", this::createChannelOneSocket, failures);
