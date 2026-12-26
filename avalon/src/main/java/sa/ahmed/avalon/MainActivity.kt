@@ -1998,8 +1998,11 @@ class MainActivity : Activity() {
         }) { raw ->
             val codes = decodeDtc(raw, positiveResponse)
             val detail = when {
-                codes == null -> "الاستجابة:\n$raw"
-                codes.isEmpty() -> "لا توجد أكواد في هذه الفئة، أو أن وحدة التحكم لا تدعمها."
+                codes == null ->
+                    "لم تصل استجابة Mode $mode صحيحة من كمبيوتر المحرك. " +
+                        "تحقق من اتصال ELM327 والبروتوكول، ثم راجع الرد الخام:\n$raw"
+                codes.isEmpty() ->
+                    "استجاب كمبيوتر المحرك، ولا توجد أكواد في هذه الفئة."
                 else -> codes.joinToString("\n\n") { code ->
                     "$code — ${dtcDescription(code)}"
                 }
@@ -2044,23 +2047,25 @@ class MainActivity : Activity() {
 
     private fun decodeDtc(raw: String, responseCode: String): List<String>? {
         val codes = linkedSetOf<String>()
+        val families = charArrayOf('P', 'C', 'B', 'U')
+        val service = responseCode.uppercase(Locale.US)
+        var receivedPositiveResponse = false
 
-        raw.lines()
-            .map { it.trim().uppercase().replace(">", "").trim() }
-            .filter { line ->
-                line.replace(" ", "").startsWith(responseCode)
-            }
-            .forEach { line ->
-                val compactLine = line.replace(Regex("[^0-9A-F]"), "")
-                var payload = compactLine
-                if (payload.startsWith(responseCode)) payload = payload.removePrefix(responseCode)
+        raw.lines().forEach { line ->
+            val hexLine = line.uppercase(Locale.US).filter { it in '0'..'9' || it in 'A'..'F' }
+            var start = hexLine.indexOf(service)
+            while (start >= 0) {
+                receivedPositiveResponse = true
+                val nextResponse = hexLine.indexOf(service, start + service.length)
+                val end = if (nextResponse >= 0) nextResponse else hexLine.length
+                val payload = hexLine.substring(start + service.length, end)
                 var index = 0
                 while (index + 4 <= payload.length) {
                     val first = payload.substring(index, index + 2).toIntOrNull(16) ?: break
                     val second = payload.substring(index + 2, index + 4).toIntOrNull(16) ?: break
                     index += 4
                     if (first != 0 || second != 0) {
-                        val family = charArrayOf('P', 'C', 'B', 'U')[(first shr 6) and 0x03]
+                        val family = families[(first shr 6) and 0x03]
                         val digit = (first shr 4) and 0x03
                         codes.add(
                             "$family$digit${(first and 0x0F).toString(16).uppercase()}" +
@@ -2068,28 +2073,11 @@ class MainActivity : Activity() {
                         )
                     }
                 }
+                start = if (nextResponse >= 0) nextResponse else -1
             }
-
-        if (codes.isNotEmpty()) return codes.toList()
-
-        val compact = raw.uppercase().replace(Regex("[^0-9A-F]"), "")
-        val start = compact.indexOf(responseCode)
-        if (start < 0) return null
-        val data = compact.substring(start + responseCode.length)
-        val families = charArrayOf('P', 'C', 'B', 'U')
-        var index = 0
-        while (index + 4 <= data.length) {
-            val first = data.substring(index, index + 2).toIntOrNull(16) ?: break
-            val second = data.substring(index + 2, index + 4).toIntOrNull(16) ?: break
-            index += 4
-            if (first == 0 && second == 0) continue
-            val family = families[(first shr 6) and 0x03]
-            val digit = (first shr 4) and 0x03
-            val code = "$family$digit${(first and 0x0F).toString(16).uppercase()}" +
-                second.toString(16).uppercase().padStart(2, '0')
-            codes.add(code)
         }
-        return codes.toList()
+
+        return if (receivedPositiveResponse) codes.toList() else null
     }
 
     private fun dtcDescription(code: String): String {
