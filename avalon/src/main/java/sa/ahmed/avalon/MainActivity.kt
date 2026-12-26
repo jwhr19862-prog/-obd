@@ -111,6 +111,7 @@ class MainActivity : Activity() {
     private val spp = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
     private val busy = AtomicBoolean(false)
     private val logging = AtomicBoolean(false)
+    private val loggingWorker = ThreadLocal<Boolean>()
     private val logLock = Any()
     private val logRows = mutableListOf<String>()
     private val speedHistory = ArrayDeque<Float>()
@@ -225,6 +226,9 @@ class MainActivity : Activity() {
             bottomMargin = dp(14)
         }
     }
+
+    private fun loggingReadCancelled(): Boolean =
+        loggingWorker.get() == true && !logging.get()
 
     private fun actionButton(
         label: String,
@@ -1704,6 +1708,8 @@ class MainActivity : Activity() {
     private fun fastCommand(cmd: String): String =
         if (!connected) {
             "ECU_DISCONNECTED"
+        } else if (loggingReadCancelled()) {
+            "LOGGING_STOPPED"
         } else {
             try {
                 command(cmd, 1800).also { response ->
@@ -1794,9 +1800,11 @@ class MainActivity : Activity() {
         setStatus("● جارٍ تسجيل البيانات", Color.rgb(112, 157, 255))
         updateControls()
         thread {
+            loggingWorker.set(true)
             try {
                 while (logging.get() && connected) {
                     val values = readLiveValues()
+                    if (!logging.get() || !connected) break
                     val timestamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
                     val gps = gpsSpeedKph?.let { "%.1f".format(Locale.US, it) } ?: ""
                     val csvRow = listOf(
@@ -1838,6 +1846,7 @@ class MainActivity : Activity() {
             } finally {
                 logging.set(false)
                 busy.set(false)
+                loggingWorker.remove()
                 runOnUiThread {
                     loggingButton.text = "بدء تسجيل البيانات"
                     setStatus(if (connected) "● متصل" else "● انقطع الاتصال",
@@ -1896,7 +1905,11 @@ class MainActivity : Activity() {
     }
 
     private fun enhancedHeaderCommand(header: String, commandText: String): String =
-        withCanTarget(header, null) { command(commandText, 2500) }
+        if (loggingReadCancelled()) {
+            ""
+        } else {
+            withCanTarget(header, null) { command(commandText, 2500) }
+        }
 
     private fun withCanTarget(
         txHeader: String,
