@@ -8,11 +8,11 @@ android {
     compileSdk 35
 
     defaultConfig {
-        applicationId 'sa.ahmed.avalon'
+        applicationId 'sa.shakhis.obd2'
         minSdk 23
         targetSdk 32
-        versionCode 22
-        versionName '20.0.2'
+        versionCode 23
+        versionName '20.0.3'
     }
 
     compileOptions {

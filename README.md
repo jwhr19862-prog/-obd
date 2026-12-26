@@ -49,7 +49,7 @@
 ## بناء APK عبر GitHub
 1. افتح تبويب **Actions** وشغّل **Build Ahmed Sagheer Fahs APK**.
 2. عند نجاح التشغيل نزّل Artifact التطبيق المطلوب، وفك ضغطه لتثبيت APK على جهاز Android.
-3. يتوفر تطبيق SHAKHES المحدث في `releases/SHAKHES-OBD2-v20.0.2.apk`.
+3. يتوفر تطبيق SHAKHES المستقل في `releases/SHAKHES-OBD2-v20.0.3.apk`.
 
 ## بيانات البناء
 - Application ID: `com.ahmedsagheer.fahs`
@@ -59,4 +59,4 @@
 - Java: 17
 - Gradle: 8.9
 - Android Gradle Plugin: 8.7.3
-- OBD2 Ahmad Application ID: `sa.ahmed.avalon` (SHAKHES v20.0.2)
+- SHAKHES Application ID: `sa.shakhis.obd2` (v20.0.3)
