@@ -30,12 +30,17 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.*
+import java.io.BufferedReader
 import java.io.IOException
+import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.Executors
 import kotlin.concurrent.thread
 import org.json.JSONArray
 import org.json.JSONException
@@ -113,6 +118,7 @@ class MainActivity : Activity() {
     )
 
     private val spp = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+    private val aiExecutor = Executors.newSingleThreadExecutor()
     private val busy = AtomicBoolean(false)
     private val logging = AtomicBoolean(false)
     private val loggingWorker = ThreadLocal<Boolean>()
@@ -257,6 +263,13 @@ class MainActivity : Activity() {
                     notifyWeb("onOBDConnectionError", "انتظر انتهاء العملية الحالية ثم أعد المحاولة.")
                     return@runOnUiThread
                 }
+                if (!isBluetoothUnicastAddress(address)) {
+                    notifyWeb(
+                        "onOBDConnectionError",
+                        "عنوان Bluetooth المعروض غير صالح لجهاز فعلي. اقترن بمحول ELM327 الحقيقي من إعدادات الهاتف."
+                    )
+                    return@runOnUiThread
+                }
                 loadPairedDevices()
                 val index = pairedDevices.indexOfFirst { it.address.equals(address, ignoreCase = true) }
                 if (index < 0) {
@@ -317,6 +330,49 @@ class MainActivity : Activity() {
                     .show()
             }
         }
+
+        @JavascriptInterface
+        fun getAiBaseUrl(): String =
+            getSharedPreferences("shakhis_ai", MODE_PRIVATE).getString("base_url", "").orEmpty()
+
+        @JavascriptInterface
+        fun configureAi(baseUrl: String) {
+            val normalized = baseUrl.trim().trimEnd('/')
+            val parsed = try {
+                URL(normalized)
+            } catch (_: Exception) {
+                notifyWeb("onAIError", "أدخل رابط HTTPS صحيحًا لخادم الذكاء الاصطناعي.")
+                return
+            }
+            if (parsed.protocol != "https" || parsed.host.isBlank() ||
+                parsed.host.equals("your-server-domain", ignoreCase = true) ||
+                parsed.userInfo != null || parsed.query != null || parsed.ref != null
+            ) {
+                notifyWeb("onAIError", "استبدل الرابط الوهمي برابط HTTPS حقيقي مستضاف.")
+                return
+            }
+            getSharedPreferences("shakhis_ai", MODE_PRIVATE).edit()
+                .putString("base_url", normalized)
+                .apply()
+            notifyWeb("onAIConfigSaved")
+        }
+
+        @JavascriptInterface
+        fun askAI(
+            question: String,
+            symptoms: String,
+            dtcCodes: String,
+            liveDataJson: String,
+            historyJson: String
+        ) {
+            askAiThroughBackend(question, symptoms, dtcCodes, liveDataJson, historyJson)
+        }
+    }
+
+    private fun isBluetoothUnicastAddress(address: String): Boolean {
+        if (!address.matches(Regex("(?i)([0-9a-f]{2}:){5}[0-9a-f]{2}"))) return false
+        val firstOctet = address.substringBefore(':').toIntOrNull(16) ?: return false
+        return (firstOctet and 1) == 0
     }
 
     private val webReadableCommands = setOf(
@@ -379,6 +435,115 @@ class MainActivity : Activity() {
             }
         }
         notifyWeb("onOBDDevices", devices.toString())
+    }
+
+    private fun askAiThroughBackend(
+        question: String,
+        symptoms: String,
+        dtcCodes: String,
+        liveDataJson: String,
+        historyJson: String
+    ) {
+        val trimmedQuestion = question.trim()
+        if (trimmedQuestion.isBlank() || trimmedQuestion.length > 2000) {
+            notifyWeb("onAIError", "اكتب سؤالًا من 1 إلى 2000 حرف.")
+            return
+        }
+        val baseUrl = getSharedPreferences("shakhis_ai", MODE_PRIVATE)
+            .getString("base_url", "").orEmpty().trimEnd('/')
+        if (baseUrl.isBlank()) {
+            notifyWeb("onAIError", "أدخل رابط HTTPS للخادم واحفظه أولًا.")
+            return
+        }
+
+        aiExecutor.execute {
+            var connection: HttpURLConnection? = null
+            try {
+                val endpoint = URL("$baseUrl/api/ai/diagnose")
+                if (endpoint.protocol != "https") {
+                    throw IOException("يجب استخدام رابط HTTPS آمن للخادم.")
+                }
+                connection = (endpoint.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 15_000
+                    readTimeout = 60_000
+                    doOutput = true
+                    instanceFollowRedirects = false
+                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    setRequestProperty("Accept", "application/json")
+                }
+
+                val liveData = JSONObject(liveDataJson).let { supplied ->
+                    JSONObject().apply {
+                        listOf("rpm", "coolantTemp", "speed", "voltage").forEach { key ->
+                            val value = supplied.opt(key)
+                            if (value is Number && value.toDouble().isFinite()) put(key, value)
+                        }
+                    }
+                }
+                val history = JSONArray()
+                val providedHistory = JSONArray(historyJson)
+                for (index in (providedHistory.length() - 8).coerceAtLeast(0) until providedHistory.length()) {
+                    val item = providedHistory.optJSONObject(index) ?: continue
+                    val role = item.optString("role")
+                    val content = item.optString("content").take(2000)
+                    if (role in setOf("user", "assistant") && content.isNotBlank()) {
+                        history.put(JSONObject().put("role", role).put("content", content))
+                    }
+                }
+                val vehicleJson = JSONObject().apply {
+                    put("make", "Toyota")
+                    put("model", "Avalon")
+                    put("year", 2015)
+                    put("engine", "2GR-FE V6 3.5L")
+                }
+                val diagnosticsJson = JSONObject().apply {
+                    put("dtcCodes", dtcCodes.take(800))
+                    put("symptoms", symptoms.take(1200))
+                    put("liveData", liveData)
+                }
+                val requestJson = JSONObject().apply {
+                    put("question", trimmedQuestion)
+                    put("vehicle", vehicleJson)
+                    put("diagnostics", diagnosticsJson)
+                    put("history", history)
+                }
+                connection.outputStream.use { output ->
+                    output.write(requestJson.toString().toByteArray(Charsets.UTF_8))
+                }
+
+                val statusCode = connection.responseCode
+                val stream = if (statusCode in 200..299) connection.inputStream else connection.errorStream
+                val responseText = stream?.use {
+                    BufferedReader(InputStreamReader(it, Charsets.UTF_8)).use { reader ->
+                        reader.readText()
+                    }
+                }.orEmpty()
+                val responseJson = try {
+                    JSONObject(responseText)
+                } catch (_: Exception) {
+                    throw IOException("رد الخادم غير مفهوم (HTTP $statusCode).")
+                }
+                if (statusCode !in 200..299) {
+                    throw IOException(
+                        responseJson.optString("error")
+                            .ifBlank { "تعذر الاتصال بالخادم (HTTP $statusCode)." }
+                    )
+                }
+                val answer = responseJson.optString("answer").trim()
+                if (!responseJson.optBoolean("success", false) || answer.isBlank()) {
+                    throw IOException(
+                        responseJson.optString("error")
+                            .ifBlank { "لم تصل إجابة من المساعد الذكي." }
+                    )
+                }
+                notifyWeb("onAIResponse", answer)
+            } catch (error: Exception) {
+                notifyWeb("onAIError", error.message ?: "تعذر الاتصال بخادم الذكاء الاصطناعي.")
+            } finally {
+                connection?.disconnect()
+            }
+        }
     }
 
     private fun dp(value: Int): Int =

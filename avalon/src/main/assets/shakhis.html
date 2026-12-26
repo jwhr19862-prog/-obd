@@ -26,6 +26,8 @@ button:disabled{opacity:.45}
 select{width:100%;background:#1c2a3d;color:#f4f7fc;border:1px solid var(--line);border-radius:12px;padding:13px;font-size:14px}
 #result{white-space:pre-wrap;color:#c5d8ec;line-height:1.8;margin-top:12px;overflow-wrap:anywhere}
 .notice{font-size:12px;line-height:1.7;color:#aebed0}
+input,textarea{width:100%;margin:5px 0 10px;padding:12px;background:#1c2a3d;color:#f4f7fc;border:1px solid var(--line);border-radius:12px;font:inherit}
+textarea{resize:vertical}
 footer{text-align:center;color:var(--muted);font-size:11px;padding:20px}
 </style>
 </head>
@@ -81,6 +83,23 @@ footer{text-align:center;color:var(--muted);font-size:11px;padding:20px}
 </section>
 
 <section class="card">
+ <h3>مساعد SHAKHES الذكي</h3>
+ <label class="notice" for="aiBaseUrl">رابط خادم HTTPS</label>
+ <input id="aiBaseUrl" type="url" inputmode="url" autocomplete="url"
+        placeholder="https://your-server.example" maxlength="240">
+ <button class="secondary" style="margin-top:8px" onclick="saveAIConfig()">حفظ رابط الخادم</button>
+ <label class="notice" for="aiQuestion">سؤالك</label>
+ <textarea id="aiQuestion" maxlength="2000" rows="3"
+           placeholder="مثال: ما الفحوصات المناسبة لهذا الرمز؟"></textarea>
+ <label class="notice" for="aiSymptoms">الأعراض (اختياري)</label>
+ <textarea id="aiSymptoms" maxlength="1200" rows="2"
+           placeholder="صف الأعراض التي لاحظتها"></textarea>
+ <button style="margin-top:8px" onclick="askAI()">تحليل الأكواد والبيانات</button>
+ <div id="aiResult" class="notice" style="white-space:pre-wrap;margin-top:10px"></div>
+ <p class="notice">يرسل التطبيق السؤال والأكواد وقراءات الحساسات إلى خادمك عبر HTTPS. لا تضع مفتاح OpenAI في التطبيق.</p>
+</section>
+
+<section class="card">
  <h3>الصيانة والخدمات</h3>
  <div class="menu">
   <button onclick="service('تصفير لمبة الزيت')">تصفير لمبة الزيت</button>
@@ -101,6 +120,9 @@ footer{text-align:center;color:var(--muted);font-size:11px;padding:20px}
 <script>
 let connected=false;
 const historyItems=[];
+const aiHistory=[];
+const liveValues={};
+let latestDtc='';
 function show(message){document.getElementById('result').textContent=message}
 function setStatus(message){document.getElementById('status').textContent=message}
 function addHistory(message){
@@ -199,23 +221,25 @@ function onOBDData(command,data){
  const normalized=raw.toUpperCase().replace(/[^0-9A-F]/g,'');
  if(command==='010C'){
   const b=pidBytes(raw,'410C',2);
-  if(b)document.getElementById('rpm').textContent=Math.round((b[0]*256+b[1])/4);
+  if(b){liveValues.rpm=Math.round((b[0]*256+b[1])/4);document.getElementById('rpm').textContent=liveValues.rpm}
  }else if(command==='0105'){
   const b=pidBytes(raw,'4105',1);
-  if(b)document.getElementById('temp').textContent=(b[0]-40)+'°C';
+  if(b){liveValues.coolantTemp=b[0]-40;document.getElementById('temp').textContent=liveValues.coolantTemp+'°C'}
  }else if(command==='010D'){
   const b=pidBytes(raw,'410D',1);
-  if(b)document.getElementById('speed').textContent=b[0]+' km/h';
+  if(b){liveValues.speed=b[0];document.getElementById('speed').textContent=b[0]+' km/h'}
  }else if(command==='0142'){
   const b=pidBytes(raw,'4142',2);
-  if(b)document.getElementById('voltage').textContent=((b[0]*256+b[1])/1000).toFixed(2)+' V';
+  if(b){liveValues.voltage=(b[0]*256+b[1])/1000;document.getElementById('voltage').textContent=liveValues.voltage.toFixed(2)+' V'}
  }else if(['03','07','0A'].includes(command)){
   const result=decodeDtc(command,raw);
   if(!result.received){
    show('لم تصل استجابة أعطال صحيحة من كمبيوتر المحرك.\nالرد الخام: '+raw);
   }else if(!result.codes.length){
+   latestDtc='';
    show('استجاب كمبيوتر المحرك؛ لا توجد أكواد أعطال في هذه الفئة.\nالرد: '+raw);
   }else{
+   latestDtc=result.codes.join(', ');
    show('الأكواد المستلمة:\n'+result.codes.map(code=>'• '+code).join('\n')+'\n\nالرد الخام: '+raw);
   }
  }else if(command==='04'){
@@ -224,6 +248,46 @@ function onOBDData(command,data){
   show(command+' → '+raw);
  }
  addHistory(command+': '+raw);
+}
+function saveAIConfig(){
+ const baseUrl=document.getElementById('aiBaseUrl').value.trim();
+ if(!/^https:\/\/[^/.\s]+(?:\.[^/.\s]+)+(?:\/.*)?$/i.test(baseUrl)){
+  document.getElementById('aiResult').textContent='أدخل رابط HTTPS عامًا صحيحًا لخادمك.';
+  return;
+ }
+ if(window.ShakhisOBD&&typeof ShakhisOBD.configureAi==='function'){
+  ShakhisOBD.configureAi(baseUrl);
+ }else{
+  document.getElementById('aiResult').textContent='جسر التطبيق غير متاح.';
+ }
+}
+function askAI(){
+ const question=document.getElementById('aiQuestion').value.trim();
+ const symptoms=document.getElementById('aiSymptoms').value.trim();
+ const output=document.getElementById('aiResult');
+ if(!question){output.textContent='اكتب سؤالك أولًا.';return}
+ if(!window.ShakhisOBD||typeof ShakhisOBD.askAI!=='function'){
+  output.textContent='جسر التطبيق غير متاح.';
+  return;
+ }
+ output.textContent='جارٍ إرسال السؤال وبيانات التشخيص إلى الخادم…';
+ ShakhisOBD.askAI(question,symptoms,latestDtc,JSON.stringify(liveValues),JSON.stringify(aiHistory));
+ aiHistory.push({role:'user',content:question});
+}
+function onAIConfigSaved(){
+ document.getElementById('aiResult').textContent='تم حفظ رابط الخادم بأمان على هذا الجهاز.';
+}
+function onAIResponse(answer){
+ document.getElementById('aiResult').textContent=answer;
+ aiHistory.push({role:'assistant',content:answer});
+ if(aiHistory.length>8)aiHistory.splice(0,aiHistory.length-8);
+ addHistory('رد المساعد الذكي');
+}
+function onAIError(message){
+ document.getElementById('aiResult').textContent=message;
+}
+if(window.ShakhisOBD&&typeof ShakhisOBD.getAiBaseUrl==='function'){
+ document.getElementById('aiBaseUrl').value=ShakhisOBD.getAiBaseUrl();
 }
 </script>
 </body>

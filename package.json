@@ -1,0 +1,13 @@
+{
+  "name": "shakhis-ai-backend",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Secure backend for SHAKHES vehicle diagnosis",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

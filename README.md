@@ -49,7 +49,7 @@
 ## بناء APK عبر GitHub
 1. افتح تبويب **Actions** وشغّل **Build Ahmed Sagheer Fahs APK**.
 2. عند نجاح التشغيل نزّل Artifact التطبيق المطلوب، وفك ضغطه لتثبيت APK على جهاز Android.
-3. يتوفر تطبيق SHAKHES المستقل في `releases/SHAKHES-OBD2-v20.0.3.apk`.
+3. يتوفر تطبيق SHAKHES المستقل في `releases/SHAKHES-OBD2-v20.0.4.apk`.
 
 ## بيانات البناء
 - Application ID: `com.ahmedsagheer.fahs`
@@ -59,4 +59,12 @@
 - Java: 17
 - Gradle: 8.9
 - Android Gradle Plugin: 8.7.3
-- SHAKHES Application ID: `sa.shakhis.obd2` (v20.0.3)
+- SHAKHES Application ID: `sa.shakhis.obd2` (v20.0.4)
+
+## خادم SHAKHES AI
+- الخادم موجود في `server.js` ولا يحتاج حزم npm إضافية؛ يتطلب Node.js 18 أو أحدث.
+- شغّله خلف استضافة/وكيل HTTPS مع `OPENAI_API_KEY` محفوظًا كمتغير بيئة على الخادم، وليس داخل APK. يمكن تحديد النموذج عبر `OPENAI_MODEL`؛ الافتراضي `gpt-4.1-mini`.
+- شغّل `npm test` للتحقق من المسارات والتحقق من المدخلات.
+- بعد النشر، أدخل عنوان HTTPS الأساسي في قسم **مساعد SHAKHES الذكي** داخل التطبيق واحفظه. المسار الذي ينفذه التطبيق هو `/api/ai/diagnose`.
+- لا تعرّض منفذ HTTP مباشرة للإنترنت. فعّل حدود طلبات إضافية في منصة الاستضافة، وراقب استخدام OpenAI والتكلفة. الخادم يحدد عدد الطلبات لكل عنوان IP داخل العملية، لكن هذا لا يغني عن حدود المنصة.
+- لا يمكن للمساعد الاتصال قبل نشر الخادم وضبط سر OpenAI في بيئته؛ الكود لا يتضمن مفتاحًا أو نطاقًا افتراضيًا.
