@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#090e18">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>SHAKHES | تشخيص السيارة</title>
+<style>
+:root{color-scheme:dark;--bg:#090e18;--panel:#141e2d;--line:#25364c;--blue:#168cff;--muted:#91a1b8}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:#f4f7fc;font-family:Arial,sans-serif;padding:16px;max-width:760px;margin:auto}
+header{display:flex;justify-content:space-between;align-items:center;padding:8px 2px}
+.logo{font-size:25px;font-weight:800;color:#35aaff;letter-spacing:1px}
+small,.muted{color:var(--muted)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:17px;padding:16px;margin-top:14px}
+h2{font-size:20px;margin:9px 0}h3{font-size:17px;margin:4px 0 13px}
+.status{font-size:13px;color:#ffba45}
+.grid,.menu{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.item{background:#1c2a3d;padding:13px;border-radius:13px}
+.value{font-size:24px;color:#45b8ff;font-weight:bold;margin-top:5px}
+button{border:0;border-radius:12px;padding:13px;background:var(--blue);color:white;font-size:14px;font-weight:bold;width:100%;cursor:pointer}
+button.secondary,.menu button{background:#26364a}
+.menu button{text-align:right}
+button:disabled{opacity:.45}
+select{width:100%;background:#1c2a3d;color:#f4f7fc;border:1px solid var(--line);border-radius:12px;padding:13px;font-size:14px}
+#result{white-space:pre-wrap;color:#c5d8ec;line-height:1.8;margin-top:12px;overflow-wrap:anywhere}
+.notice{font-size:12px;line-height:1.7;color:#aebed0}
+footer{text-align:center;color:var(--muted);font-size:11px;padding:20px}
+</style>
+</head>
+<body>
+<header><div class="logo">SHAKHES</div><div class="status" id="status">غير متصل</div></header>
+
+<section class="card">
+ <small>السيارة المحددة</small>
+ <h2>Toyota Avalon 2015</h2>
+ <small>محرك V6 3.5L – 2GR-FE</small>
+ <div style="margin-top:14px">
+  <select id="devices" aria-label="محول Bluetooth مقترن"><option value="">جارٍ تحميل محولات Bluetooth…</option></select>
+ </div>
+ <div class="grid" style="margin-top:10px">
+  <button onclick="connect()">اتصال ELM327</button>
+  <button class="secondary" onclick="disconnect()">قطع الاتصال</button>
+ </div>
+ <p class="notice">اختر محول ELM327 مقترنًا من القائمة. يتصل التطبيق بكمبيوتر المحرك عبر Bluetooth Classic/SPP.</p>
+</section>
+
+<section class="card">
+ <h3>مؤشرات المحرك المباشرة</h3>
+ <div class="grid">
+  <div class="item"><small>سرعة المحرك RPM</small><div class="value" id="rpm">---</div></div>
+  <div class="item"><small>حرارة المحرك</small><div class="value" id="temp">---</div></div>
+  <div class="item"><small>سرعة السيارة</small><div class="value" id="speed">---</div></div>
+  <div class="item"><small>فولتية وحدة التحكم</small><div class="value" id="voltage">---</div></div>
+ </div>
+</section>
+
+<section class="card">
+ <h3>تشخيص الأعطال</h3>
+ <div class="menu">
+  <button onclick="readCodes('03')">قراءة الأعطال</button>
+  <button onclick="readCodes('07')">الأعطال المعلقة</button>
+  <button onclick="readCodes('0A')">الأعطال الدائمة</button>
+  <button class="secondary" onclick="clearCodes()">مسح الأعطال</button>
+ </div>
+ <div id="result">نتائج الفحص ستظهر هنا.</div>
+ <p class="notice">القراءة والمسح تخص أكواد OBD-II القياسية للمحرك. لا تمسح الأكواد قبل حفظها؛ المسح لا يصلح سبب العطل.</p>
+</section>
+
+<section class="card">
+ <h3>قراءة الحساسات</h3>
+ <div class="menu">
+  <button onclick="sensor('010C')">RPM</button>
+  <button onclick="sensor('0105')">حرارة المحرك</button>
+  <button onclick="sensor('010D')">سرعة السيارة</button>
+  <button onclick="sensor('0142')">فولتية وحدة التحكم</button>
+  <button onclick="sensor('0104')">حمل المحرك</button>
+  <button onclick="sensor('010B')">ضغط مجمع السحب</button>
+ </div>
+</section>
+
+<section class="card">
+ <h3>الصيانة والخدمات</h3>
+ <div class="menu">
+  <button onclick="service('تصفير لمبة الزيت')">تصفير لمبة الزيت</button>
+  <button onclick="service('معايرة زاوية المقود')">معايرة المقود</button>
+  <button onclick="service('فحص جاهزية الانبعاثات')">جاهزية الفحص</button>
+  <button onclick="service('فحص نظام الشحن')">فحص الشحن</button>
+ </div>
+ <p class="notice">هذه الخيارات إرشادية فقط ولا ترسل أوامر صيانة أو معايرة؛ تنفيذها يحتاج إجراء تويوتا موثقًا ودعمًا مؤكدًا.</p>
+</section>
+
+<section class="card">
+ <h3>سجل الفحوصات</h3>
+ <div id="history" class="notice">لا توجد فحوصات محفوظة.</div>
+</section>
+
+<footer>SHAKHES · واجهة تشخيص لأفالون 2015</footer>
+
+<script>
+let connected=false;
+const historyItems=[];
+function show(message){document.getElementById('result').textContent=message}
+function setStatus(message){document.getElementById('status').textContent=message}
+function addHistory(message){
+ historyItems.unshift(new Date().toLocaleString('ar-SA')+' — '+message);
+ document.getElementById('history').textContent=historyItems.slice(0,15).join('\n');
+}
+function connect(){
+ const address=document.getElementById('devices').value;
+ if(!address){show('اختر محول ELM327 مقترنًا أولًا.');return}
+ if(window.ShakhisOBD && typeof ShakhisOBD.connect==='function'){
+  show('جارٍ الاتصال بمحول ELM327 والتحقق من كمبيوتر المحرك…');
+  setStatus('جارٍ الاتصال');
+  ShakhisOBD.connect(address);
+ }else{
+  show('جسر Bluetooth غير متاح. افتح هذه الواجهة داخل تطبيق Android.');
+ }
+}
+function disconnect(){
+ if(window.ShakhisOBD && typeof ShakhisOBD.disconnect==='function') ShakhisOBD.disconnect();
+ else {connected=false;setStatus('غير متصل')}
+}
+function sensor(pid){
+ if(!connected){show('اتصل بجهاز ELM327 أولًا.');return}
+ ShakhisOBD.sendCommand(pid);
+}
+function readCodes(mode){
+ if(!connected){show('اتصل بجهاز ELM327 أولًا.');return}
+ ShakhisOBD.sendCommand(mode);
+}
+function clearCodes(){
+ if(!connected){show('اتصل بجهاز ELM327 أولًا.');return}
+ ShakhisOBD.clearCodes();
+}
+function service(name){
+ show(name+': غير مفعّلة. هذه الواجهة لا تنفذ أوامر إعادة ضبط أو معايرة خاصة بوحدات السيارة.');
+}
+function onOBDDevices(json){
+ const select=document.getElementById('devices');
+ const previous=select.value;
+ let devices=[];
+ try{devices=JSON.parse(json)}catch(_){}
+ select.options.length=0;
+ if(!devices.length){
+  select.add(new Option('لا توجد محولات مقترنة — اقترن من إعدادات Bluetooth',''));
+  return;
+ }
+ devices.forEach(device=>select.add(new Option(device.name+' — '+device.address,device.address)));
+ if(devices.some(device=>device.address===previous))select.value=previous;
+}
+function onOBDConnected(){
+ connected=true;setStatus('متصل');show('تم الاتصال بمحول ELM327 والتحقق من استجابة كمبيوتر المحرك.');addHistory('اتصال بالمحول');
+}
+function onOBDDisconnected(){
+ connected=false;setStatus('غير متصل');show('تم قطع الاتصال.');addHistory('قطع الاتصال');
+}
+function onOBDConnectionError(message){
+ connected=false;setStatus('تعذر الاتصال');show(message);addHistory('فشل الاتصال: '+message);
+}
+function onOBDError(command,message){
+ show(command+' — '+message);addHistory(command+': '+message);
+}
+function dtcCode(a,b){
+ const family=['P','C','B','U'][(a>>6)&3];
+ return family+((a>>4)&3).toString()+((a&15).toString(16))+b.toString(16).padStart(2,'0').toUpperCase();
+}
+function decodeDtc(mode,data){
+ const response={'03':'43','07':'47','0A':'4A'}[mode];
+ const found=new Set();
+ let received=false;
+ String(data||'').split(/\r?\n/).forEach(line=>{
+  const hex=line.toUpperCase().replace(/[^0-9A-F]/g,'');
+  let start=hex.indexOf(response);
+  while(start>=0){
+   received=true;
+   const next=hex.indexOf(response,start+response.length);
+   const end=next>=0?next:hex.length;
+   const payload=hex.slice(start+response.length,end);
+   for(let i=0;i+4<=payload.length;i+=4){
+    const a=parseInt(payload.slice(i,i+2),16),b=parseInt(payload.slice(i+2,i+4),16);
+    if(a!==0||b!==0)found.add(dtcCode(a,b));
+   }
+   start=next;
+  }
+ });
+ return {received,codes:[...found]};
+}
+function pidBytes(data,marker,count){
+ const raw=String(data||'').toUpperCase().replace(/[^0-9A-F]/g,'');
+ const index=raw.lastIndexOf(marker);
+ if(index<0)return null;
+ const payload=raw.slice(index+marker.length);
+ return payload.length>=count*2?payload.slice(0,count*2).match(/.{2}/g).map(x=>parseInt(x,16)):null;
+}
+function onOBDData(command,data){
+ const raw=String(data||'');
+ const normalized=raw.toUpperCase().replace(/[^0-9A-F]/g,'');
+ if(command==='010C'){
+  const b=pidBytes(raw,'410C',2);
+  if(b)document.getElementById('rpm').textContent=Math.round((b[0]*256+b[1])/4);
+ }else if(command==='0105'){
+  const b=pidBytes(raw,'4105',1);
+  if(b)document.getElementById('temp').textContent=(b[0]-40)+'°C';
+ }else if(command==='010D'){
+  const b=pidBytes(raw,'410D',1);
+  if(b)document.getElementById('speed').textContent=b[0]+' km/h';
+ }else if(command==='0142'){
+  const b=pidBytes(raw,'4142',2);
+  if(b)document.getElementById('voltage').textContent=((b[0]*256+b[1])/1000).toFixed(2)+' V';
+ }else if(['03','07','0A'].includes(command)){
+  const result=decodeDtc(command,raw);
+  if(!result.received){
+   show('لم تصل استجابة أعطال صحيحة من كمبيوتر المحرك.\nالرد الخام: '+raw);
+  }else if(!result.codes.length){
+   show('استجاب كمبيوتر المحرك؛ لا توجد أكواد أعطال في هذه الفئة.\nالرد: '+raw);
+  }else{
+   show('الأكواد المستلمة:\n'+result.codes.map(code=>'• '+code).join('\n')+'\n\nالرد الخام: '+raw);
+  }
+ }else if(command==='04'){
+  show(normalized.includes('44')?'أكد المحرك استلام أمر مسح الأكواد (Mode 04).\n'+raw:'لم يؤكد المحرك نجاح المسح.\nالرد الخام: '+raw);
+ }else{
+  show(command+' → '+raw);
+ }
+ addHistory(command+': '+raw);
+}
+</script>
+</body>
+</html>

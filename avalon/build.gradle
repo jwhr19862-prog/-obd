@@ -11,8 +11,8 @@ android {
         applicationId 'sa.ahmed.avalon'
         minSdk 23
         targetSdk 32
-        versionCode 21
-        versionName '20.0.1'
+        versionCode 22
+        versionName '20.0.2'
     }
 
     compileOptions {

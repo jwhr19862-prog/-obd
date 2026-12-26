@@ -25,6 +25,10 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.JavascriptInterface
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.*
 import java.io.IOException
 import java.text.SimpleDateFormat
@@ -132,9 +136,11 @@ class MainActivity : Activity() {
     @Volatile private var connectionAttempts = 0
     private var automaticReconnectUsed = false
     @Volatile private var reconnectAfterOperation = false
+    @Volatile private var webPageReady = false
     private val rawConnectionLog = ArrayDeque<String>()
-    private var pairedDevices: List<BluetoothDevice> = emptyList()
+    @Volatile private var pairedDevices: List<BluetoothDevice> = emptyList()
 
+    private lateinit var webView: WebView
     private lateinit var status: TextView
     private lateinit var deviceSpinner: Spinner
     private lateinit var refreshButton: Button
@@ -195,7 +201,184 @@ class MainActivity : Activity() {
                 selectedMetrics.addAll(it)
             }
         buildUi()
+        installWebUi()
         loadPairedDevices()
+    }
+
+    private fun installWebUi() {
+        val html = assets.open("shakhis.html").bufferedReader(Charsets.UTF_8).use { it.readText() }
+        webView = WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            addJavascriptInterface(ShakhisBridge(), "ShakhisOBD")
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean =
+                    !url.startsWith("https://appassets.androidplatform.net/")
+
+                override fun onPageFinished(view: WebView, url: String) {
+                    if (url.startsWith("https://appassets.androidplatform.net/")) {
+                        webPageReady = true
+                        notifyWebDevices()
+                        if (connected) notifyWeb("onOBDConnected")
+                    }
+                }
+            }
+        }
+        setContentView(webView)
+        webView.loadDataWithBaseURL(
+            "https://appassets.androidplatform.net/assets/",
+            html,
+            "text/html",
+            "UTF-8",
+            null
+        )
+    }
+
+    inner class ShakhisBridge {
+        @JavascriptInterface
+        fun connect(address: String) {
+            runOnUiThread {
+                if (!hasBluetoothPermission()) {
+                    notifyWeb("onOBDConnectionError", "امنح إذن أجهزة Bluetooth ثم حاول مجددًا.")
+                    return@runOnUiThread
+                }
+                if (connected) {
+                    notifyWeb("onOBDConnected")
+                    return@runOnUiThread
+                }
+                if (bluetoothConnected) {
+                    notifyWeb("onOBDConnectionError", "افصل المحول ثم أعد الاتصال للتحقق من ECU.")
+                    return@runOnUiThread
+                }
+                if (busy.get()) {
+                    notifyWeb("onOBDConnectionError", "انتظر انتهاء العملية الحالية ثم أعد المحاولة.")
+                    return@runOnUiThread
+                }
+                loadPairedDevices()
+                val index = pairedDevices.indexOfFirst { it.address.equals(address, ignoreCase = true) }
+                if (index < 0) {
+                    notifyWeb("onOBDConnectionError", "اختر محول ELM327 مقترنًا من القائمة.")
+                    return@runOnUiThread
+                }
+                deviceSpinner.setSelection(index)
+                connectSelected()
+            }
+        }
+
+        @JavascriptInterface
+        fun disconnect() {
+            runOnUiThread {
+                if (bluetoothConnected) {
+                    this@MainActivity.disconnect()
+                } else {
+                    notifyWeb("onOBDDisconnected")
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun sendCommand(commandText: String) {
+            val cmd = commandText.trim().uppercase(Locale.US)
+            if (cmd == "04") {
+                notifyWeb("onOBDError", cmd, "استخدم زر مسح الأعطال لتأكيد الأمر بأمان.")
+                return
+            }
+            if (cmd !in webReadableCommands) {
+                notifyWeb("onOBDError", cmd, "هذا الأمر غير مسموح من واجهة الويب.")
+                return
+            }
+            if (cmd.startsWith("01") &&
+                cmd.substring(2).toIntOrNull(16)?.let { it in supportedPids } != true
+            ) {
+                notifyWeb("onOBDError", cmd, "وحدة التحكم لم تعلن دعم هذا PID.")
+                return
+            }
+            sendWebCommand(cmd)
+        }
+
+        @JavascriptInterface
+        fun clearCodes() {
+            runOnUiThread {
+                if (!connected) {
+                    notifyWeb("onOBDError", "04", "اتصل بكمبيوتر المحرك أولًا.")
+                    return@runOnUiThread
+                }
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("تأكيد مسح الأكواد")
+                    .setMessage(
+                        "سيُرسل Mode 04 لمسح أكواد المحرك وبيانات مرتبطة بها. " +
+                            "احفظ الأكواد أولًا؛ المسح لا يصلح العطل وقد يعيد ضبط readiness."
+                    )
+                    .setNegativeButton("إلغاء", null)
+                    .setPositiveButton("مسح الأكواد") { _, _ -> sendWebCommand("04") }
+                    .show()
+            }
+        }
+    }
+
+    private val webReadableCommands = setOf(
+        "03", "07", "0A", "010C", "0105", "010D", "0142", "0104", "010B"
+    )
+
+    private fun sendWebCommand(cmd: String) {
+        if (!connected) {
+            notifyWeb("onOBDError", cmd, "اتصل بجهاز ELM327 أولًا.")
+            return
+        }
+        if (!busy.compareAndSet(false, true)) {
+            notifyWeb("onOBDError", cmd, "هناك أمر تشخيصي آخر قيد التنفيذ.")
+            return
+        }
+        thread {
+            try {
+                val response = if (
+                    cmd in setOf("03", "07", "0A", "04") && adapterSupportsCanHeaders
+                ) {
+                    withCanTarget("7DF", "7E8") { command(cmd, 5000) }
+                } else {
+                    command(cmd, 5000)
+                }
+                notifyWeb("onOBDData", cmd, response)
+            } catch (error: Exception) {
+                if (error is IOException) {
+                    markConnectionLost(error.message ?: "انقطع اتصال ECU.")
+                    notifyWeb("onOBDDisconnected")
+                }
+                notifyWeb("onOBDError", cmd, error.message ?: "تعذر تنفيذ الأمر.")
+            } finally {
+                busy.set(false)
+                runOnUiThread {
+                    updateControls()
+                    if (reconnectAfterOperation) {
+                        reconnectAfterOperation = false
+                        connectSelected(automatic = true)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun notifyWeb(function: String, vararg arguments: String) {
+        if (!::webView.isInitialized || !webPageReady) return
+        val args = arguments.joinToString(",") { JSONObject.quote(it) }
+        runOnUiThread {
+            webView.evaluateJavascript(
+                "if (typeof window.$function === 'function') window.$function($args);",
+                null
+            )
+        }
+    }
+
+    private fun notifyWebDevices() {
+        val devices = JSONArray().apply {
+            pairedDevices.forEach { device ->
+                put(JSONObject().put("name", device.name ?: "ELM327").put("address", device.address))
+            }
+        }
+        notifyWeb("onOBDDevices", devices.toString())
     }
 
     private fun dp(value: Int): Int =
@@ -1089,6 +1272,7 @@ class MainActivity : Activity() {
                 loadPairedDevices()
             } else {
                 setStatus("● صلاحية Bluetooth مرفوضة", Color.rgb(255, 125, 125))
+                notifyWeb("onOBDConnectionError", "لم تُمنح صلاحية Bluetooth.")
             }
         } else if (requestCode == 8) {
             if (grantResults.any { it == PackageManager.PERMISSION_GRANTED } &&
@@ -1215,6 +1399,7 @@ class MainActivity : Activity() {
             android.R.layout.simple_spinner_dropdown_item,
             names
         )
+        notifyWebDevices()
     }
 
     private fun connectSelected(automatic: Boolean = false) {
@@ -1333,6 +1518,7 @@ class MainActivity : Activity() {
                                 "محول ELM327 جاهز؛ استجابة 0100 صحيحة.\n" +
                                     "البروتوكول: $detectedProtocol\n$tests"
                             )
+                            notifyWeb("onOBDConnected")
                         }
                         return@thread
                     } catch (error: Exception) {
@@ -1376,6 +1562,7 @@ class MainActivity : Activity() {
                             "$message\n\nBluetooth وحده لا يعني اتصالًا بكمبيوتر السيارة. " +
                                 "تحقق من المحول، وضع المفتاح، توافق البروتوكول، وجهد البطارية."
                         )
+                        notifyWeb("onOBDConnectionError", message)
                     }
                 }
                 busy.set(false)
@@ -1449,6 +1636,7 @@ class MainActivity : Activity() {
             setConnectionStage(ConnectionStage.DISCONNECTED, connectionFailure)
             showResult("الاتصال", "تم قطع الاتصال بالمحول.")
             updateControls()
+            notifyWeb("onOBDDisconnected")
         }
     }
 
@@ -2466,6 +2654,8 @@ class MainActivity : Activity() {
         SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
 
     override fun onDestroy() {
+        webPageReady = false
+        if (::webView.isInitialized) webView.destroy()
         if (gpsTracking) stopGpsTracking()
         try {
             elm327Client?.close()
