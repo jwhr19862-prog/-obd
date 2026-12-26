@@ -1545,14 +1545,31 @@ class MainActivity : Activity() {
                 setStatus("● Bluetooth متوقف", Color.rgb(255, 190, 90))
                 return
             }
-            pairedDevices = adapter.bondedDevices.sortedBy { it.name ?: it.address }
+            val bondedDevices = adapter.bondedDevices
+            pairedDevices = bondedDevices
+                .filter { isBluetoothUnicastAddress(it.address) }
+                .sortedBy { it.name ?: it.address }
             val names = pairedDevices.map { "${it.name ?: "جهاز"} • ${it.address}" }
-            setDeviceNames(if (names.isEmpty()) listOf("لا توجد أجهزة مقترنة") else names)
-            setStatus(if (pairedDevices.isEmpty()) {
-                "● اقترن بمحول ELM327 من إعدادات الهاتف"
+            if (pairedDevices.isEmpty()) {
+                val ignoredCount = bondedDevices.count { !isBluetoothUnicastAddress(it.address) }
+                val message = if (ignoredCount > 0) {
+                    "لا توجد محولات Bluetooth فعلية. تم تجاهل عنوان غير صالح."
+                } else {
+                    "لا توجد أجهزة مقترنة"
+                }
+                setDeviceNames(listOf(message))
+                setStatus(
+                    "● اقترن بمحول ELM327 حقيقي من إعدادات الهاتف",
+                    Color.rgb(255, 190, 90)
+                )
+                notifyWeb(
+                    "onOBDConnectionError",
+                    "العنوان الظاهر غير صالح كمحول فعلي. احذف OBDII التجريبي واقترن بمحول ELM327 حقيقي."
+                )
             } else {
-                "● الأجهزة المقترنة: ${pairedDevices.size}"
-            }, if (pairedDevices.isEmpty()) Color.rgb(255, 190, 90) else muted)
+                setDeviceNames(names)
+                setStatus("● الأجهزة المقترنة: ${pairedDevices.size}", muted)
+            }
         } catch (_: SecurityException) {
             setStatus("● تعذر الوصول إلى أجهزة Bluetooth", Color.rgb(255, 125, 125))
         }
@@ -1584,6 +1601,17 @@ class MainActivity : Activity() {
         if (device == null) {
             busy.set(false)
             showResult("الاتصال", "اختر محولًا مقترنًا من القائمة.")
+            notifyWeb(
+                "onOBDConnectionError",
+                "العنوان الظاهر غير صالح كمحول فعلي. احذف المحول التجريبي واقترن بمحول ELM327 حقيقي."
+            )
+            return
+        }
+        if (!isBluetoothUnicastAddress(device.address)) {
+            busy.set(false)
+            val message = "عنوان Bluetooth ${device.address} غير صالح لجهاز فعلي. اقترن بمحول ELM327 حقيقي."
+            showResult("الاتصال", message)
+            notifyWeb("onOBDConnectionError", message)
             return
         }
 

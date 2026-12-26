@@ -11,8 +11,8 @@ android {
         applicationId 'sa.shakhis.obd2'
         minSdk 23
         targetSdk 32
-        versionCode 24
-        versionName '20.0.4'
+        versionCode 25
+        versionName '20.0.5'
     }
 
     compileOptions {
