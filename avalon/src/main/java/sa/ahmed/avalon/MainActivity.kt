@@ -5,7 +5,6 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
-import android.bluetooth.BluetoothSocket
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
@@ -38,7 +37,6 @@ import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.Executors
 import kotlin.concurrent.thread
@@ -117,7 +115,6 @@ class MainActivity : Activity() {
         )
     )
 
-    private val spp = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
     private val aiExecutor = Executors.newSingleThreadExecutor()
     private val busy = AtomicBoolean(false)
     private val logging = AtomicBoolean(false)
@@ -125,8 +122,7 @@ class MainActivity : Activity() {
     private val logLock = Any()
     private val logRows = mutableListOf<String>()
     private val speedHistory = ArrayDeque<Float>()
-    @Volatile private var socket: BluetoothSocket? = null
-    @Volatile private var elm327Client: Elm327Client? = null
+    @Volatile private var obdConnection: OBDConnection? = null
     @Volatile private var connected = false
     @Volatile private var bluetoothConnected = false
     @Volatile private var adapterInitialized = false
@@ -1635,11 +1631,12 @@ class MainActivity : Activity() {
                 for (attempt in 1..2) {
                     connectionAttempts = attempt
                     runOnUiThread { updateConnectionDiagnostics() }
-                    var newSocket: BluetoothSocket? = null
+                    var newConnection: OBDConnection? = null
                     try {
-                        newSocket = openRfcommSocket(device)
-                        socket = newSocket
-                        elm327Client = Elm327Client(newSocket)
+                        val connection = OBDConnection(this, device)
+                        newConnection = connection
+                        connection.connect()
+                        obdConnection = connection
                         bluetoothConnected = true
                         setConnectionStage(ConnectionStage.BLUETOOTH_CONNECTED)
 
@@ -1717,7 +1714,7 @@ class MainActivity : Activity() {
                     } catch (error: Exception) {
                         lastError = error
                         try {
-                            newSocket?.close()
+                            newConnection?.close()
                         } catch (_: IOException) {
                         }
                         connected = false
@@ -1726,8 +1723,7 @@ class MainActivity : Activity() {
                         adapterSupportsCanHeaders = false
                         obdProtocolDetected = false
                         liveDataAvailable = false
-                        socket = null
-                        elm327Client = null
+                        obdConnection = null
                         if (attempt < 2) Thread.sleep(350)
                     }
                 }
@@ -1764,55 +1760,10 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun openRfcommSocket(device: BluetoothDevice): BluetoothSocket {
-        BluetoothAdapter.getDefaultAdapter()?.cancelDiscovery()
-        val strategies: List<Pair<String, () -> BluetoothSocket>> = listOf(
-            "SPP الآمن" to { device.createRfcommSocketToServiceRecord(spp) },
-            "SPP غير الآمن" to { device.createInsecureRfcommSocketToServiceRecord(spp) },
-            "RFCOMM القناة 1" to { createChannelOneSocket(device) }
-        )
-        val failures = mutableListOf<String>()
-
-        for ((label, createSocket) in strategies) {
-            var candidate: BluetoothSocket? = null
-            try {
-                candidate = createSocket()
-                candidate.connect()
-                recordRawExchange("Bluetooth/$label", "نجح اتصال RFCOMM")
-                return candidate
-            } catch (error: Exception) {
-                try {
-                    candidate?.close()
-                } catch (_: IOException) {
-                }
-                val cause = error.cause ?: error
-                val detail = cause.message ?: cause.javaClass.simpleName
-                failures += "$label: $detail"
-                recordRawExchange("Bluetooth/$label", "فشل اتصال RFCOMM: $detail")
-            }
-        }
-
-        throw IOException("تعذر فتح اتصال RFCOMM. ${failures.joinToString(" | ")}")
-    }
-
-    private fun createChannelOneSocket(device: BluetoothDevice): BluetoothSocket {
-        return try {
-            val method = device.javaClass.getMethod("createRfcommSocket", Integer.TYPE)
-            method.invoke(device, 1) as BluetoothSocket
-        } catch (error: Exception) {
-            val cause = error.cause ?: error
-            throw IOException(
-                "تعذر إنشاء مقبس RFCOMM على القناة 1: " +
-                    (cause.message ?: cause.javaClass.simpleName),
-                cause
-            )
-        }
-    }
-
     private fun disconnect() {
         if (!bluetoothConnected) return
         try {
-            elm327Client?.close()
+            obdConnection?.close()
         } catch (_: IOException) {
         } finally {
             connected = false
@@ -1824,8 +1775,7 @@ class MainActivity : Activity() {
             detectedProtocol = "لم يُكتشف بعد"
             supportedPids = emptySet()
             connectionFailure = "تم قطع الاتصال يدويًا"
-            socket = null
-            elm327Client = null
+            obdConnection = null
             setConnectionStage(ConnectionStage.DISCONNECTED, connectionFailure)
             showResult("الاتصال", "تم قطع الاتصال بالمحول.")
             updateControls()
@@ -1897,11 +1847,10 @@ class MainActivity : Activity() {
             automaticReconnectUsed = true
             reconnectAfterOperation = true
             try {
-                elm327Client?.close()
+                obdConnection?.close()
             } catch (_: IOException) {
             }
-            socket = null
-            elm327Client = null
+            obdConnection = null
             bluetoothConnected = false
         }
     }
@@ -1923,7 +1872,7 @@ class MainActivity : Activity() {
     @Throws(IOException::class, InterruptedException::class)
     private fun command(cmd: String, timeoutMs: Int): String {
         val command = cmd.trim().uppercase(Locale.US)
-        val client = elm327Client ?: throw IOException("محول Bluetooth غير متصل.")
+        val client = obdConnection ?: throw IOException("محول Bluetooth غير متصل.")
         return try {
             val exchange = client.send(command, timeoutMs)
             recordRawExchange(command, exchange.response, exchange.elapsedMs, exchange.promptReceived)
@@ -2851,7 +2800,7 @@ class MainActivity : Activity() {
         if (::webView.isInitialized) webView.destroy()
         if (gpsTracking) stopGpsTracking()
         try {
-            elm327Client?.close()
+            obdConnection?.close()
         } catch (_: IOException) {
         }
         connected = false
@@ -2859,8 +2808,7 @@ class MainActivity : Activity() {
         adapterInitialized = false
         obdProtocolDetected = false
         liveDataAvailable = false
-        socket = null
-        elm327Client = null
+        obdConnection = null
         super.onDestroy()
     }
 }
