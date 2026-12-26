@@ -49,6 +49,7 @@
 ## بناء APK عبر GitHub
 1. افتح تبويب **Actions** وشغّل **Build Ahmed Sagheer Fahs APK**.
 2. عند نجاح التشغيل نزّل Artifact التطبيق المطلوب، وفك ضغطه لتثبيت APK على جهاز Android.
+3. يتوفر الإصدار المحدث لتطبيق Avalon في `releases/Ahmed-Hadri-OBD2-Avalon-v16.0.1.apk`.
 
 ## بيانات البناء
 - Application ID: `com.ahmedsagheer.fahs`
@@ -58,4 +59,4 @@
 - Java: 17
 - Gradle: 8.9
 - Android Gradle Plugin: 8.7.3
-- OBD2 Ahmad Application ID: `sa.ahmed.avalon` (v16.0.0)
+- OBD2 Ahmad Application ID: `sa.ahmed.avalon` (v16.0.1)
