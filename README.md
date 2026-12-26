@@ -14,6 +14,8 @@
 - محول ELM327 يدعم Bluetooth Classic SPP. محولات BLE أو Wi-Fi تحتاج مسار اتصال مختلفًا.
 - اقترن بالمحول أولًا من إعدادات Bluetooth في الهاتف، ثم افتح التطبيق وحدّث الأجهزة المقترنة.
 - اسم المحول أو PIN يحدده المصنع؛ الشائع 1234 أو 0000 وليس مضمونًا.
+- على Android 12 أو أحدث، اسمح بصلاحيات Bluetooth للأجهزة القريبة؛ يحتاج التطبيق صلاحية الاتصال والمسح لإيقاف البحث النشط قبل فتح RFCOMM.
+- اختر عنوان المحول الحقيقي المقترن، لا جهازًا تجريبيًا أو جهازًا آخر محفوظًا في قائمة الاقتران.
 
 ## حدود مهمة
 - التطبيق ينفذ OBD-II القياسي للمحرك/الانبعاثات. لا يدّعي فحص ABS أو SRS أو BCM أو قراءة كل وحدات Toyota/Lexus.
@@ -49,7 +51,7 @@
 ## بناء APK عبر GitHub
 1. افتح تبويب **Actions** وشغّل **Build Ahmed Sagheer Fahs APK**.
 2. عند نجاح التشغيل نزّل Artifact التطبيق المطلوب، وفك ضغطه لتثبيت APK على جهاز Android.
-3. يتوفر تطبيق SHAKHES المستقل في `releases/SHAKHES-OBD2-v20.0.4.apk`.
+3. يتوفر أحدث تطبيق SHAKHES مستقلًا ضمن إصدارات GitHub.
 
 ## بيانات البناء
 - Application ID: `com.ahmedsagheer.fahs`
@@ -59,7 +61,7 @@
 - Java: 17
 - Gradle: 8.9
 - Android Gradle Plugin: 8.7.3
-- SHAKHES Application ID: `sa.shakhis.obd2` (v20.0.4)
+- SHAKHES Application ID: `sa.shakhis.obd2` (v21.0.1)
 
 ## خادم SHAKHES AI
 - الخادم موجود في `server.js` ولا يحتاج حزم npm إضافية؛ يتطلب Node.js 18 أو أحدث.
